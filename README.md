@@ -7,6 +7,8 @@ AI-assisted client operations for BLEN Consult (Team Zhero, ATF Challenge). Lice
 - AI reply drafts (Groq) grounded in the founder's approved business facts; every reply needs human approval
 - Follow-up and consultation tracking, one-click Gmail compose and Google Calendar links
 - Business "digital twin": event-driven activity feed, pipeline by stage, bottleneck detection (unanswered over 24h, overdue follow-ups), and a what-if calculator
+- Success-indicator dashboard (capture rate, follow-ups not overdue, estimated admin time saved), pipeline and topic charts
+- Search and filter clients, delete a client, load or remove sample data
 - CSV export
 
 ## Stack and hosting

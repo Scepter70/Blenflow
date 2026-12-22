@@ -13,6 +13,7 @@ input,textarea,select{width:100%;font:inherit;padding:11px;margin:4px 0 10px;bor
 button,.btn{font:inherit;font-weight:600;background:var(--teal);color:#fff;border:0;border-radius:10px;padding:11px 18px;margin:4px 6px 4px 0;cursor:pointer;text-decoration:none;display:inline-block}
 :focus-visible{outline:3px solid var(--hot)}.row{display:block;padding:12px 0;border-bottom:1px solid #E8EEF2;color:inherit;text-decoration:none}.tag{background:var(--mint);border-radius:99px;padding:2px 10px;font-size:.85rem}
 #msg{position:fixed;left:16px;right:16px;bottom:12px;background:var(--ink);color:#fff;padding:12px 16px;border-radius:12px;max-width:520px;margin:auto}#msg:empty{display:none}
+.bar{display:grid;grid-template-columns:120px 1fr 30px;gap:8px;align-items:center;margin:6px 0}.bar i{display:block;height:12px;background:var(--teal);border-radius:99px;min-width:4px}.bar b{text-align:right}
 </style></head><body><nav id="nav"></nav><main id="app">Loading…</main><div id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
 <script>
@@ -58,6 +59,19 @@ function login(){
 }
 const due=l=>l.follow&&l.follow<=day()&&l.stage!="Converted";
 const row=l=>`<a class="row" href="#client/${esc(l.id)}"><b>${esc(l.name)}</b> <span class="tag">${esc(l.stage)}</span><br><small>${esc(l.category)} · follow-up ${esc(l.follow||"none")}</small></a>`;
+const bars=r=>{const m=Math.max(1,...r.map(x=>x[1]));return r.map(x=>`<div class="bar"><span>${esc(x[0])}</span><i style="width:${Math.round(x[1]/m*100)}%"></i><b>${x[1]}</b></div>`).join("")};
+function insights(){
+  const L=data.leads,n=L.length,pct=(a,b)=>b?Math.round(a/b*100)+"%":"n/a",ok=L.filter(l=>l.name&&l.email&&l.message).length,fu=L.filter(l=>l.follow&&l.stage!="Converted"),
+  ai=(data.events||[]).filter(e=>e.type=="AI reply drafted").length,cats=[...new Set(L.map(l=>l.category))].map(c=>[c,L.filter(l=>l.category==c).length]);
+  return `<div class="card"><h2>Pipeline</h2>${bars(STAGES.map(s=>[s,L.filter(l=>l.stage==s).length]))}</div><div class="card"><h2>Enquiries by topic</h2>${bars(cats)||"No data yet."}</div>
+  <div class="card"><h2>Success indicators</h2><div class="grid"><div class="card"><span class="big">${pct(ok,n)}</span>Enquiries captured with all required details</div><div class="card"><span class="big">${pct(fu.filter(l=>l.follow>=day()).length,fu.length)}</span>Follow-ups not overdue</div><div class="card"><span class="big">${ai*8} min</span>Estimated admin time saved (${ai} AI drafts)</div></div><small>Time saved is an estimate that assumes each AI draft saves 8 minutes of writing. Proposal targets: 90%, 90% and 50% less admin time.</small></div>`}
+function demo(){
+  [["Amina Yusuf","amina@example.com","We lose track of customer follow-ups. Can we book a consultation?","Consultation","Consultation",3,1],["Chidi Okafor","chidi@example.com","Our records are scattered across spreadsheets.","Operations","Qualified",2,1],["Fatima Bello","fatima@example.com","We would like a partnership for our training firm.","Partnership","New",1,0],["Tunde Adeyemi","tunde@example.com","How can we grow our small retail business?","Business advisory","Converted",6,1],["Ngozi Eze","ngozi@example.com","What services do you offer?","General","New",0,0],["Samuel Mensah","samuel@example.com","Can you help us design a client onboarding process?","Operations","New",2,0]].forEach(r=>{
+    const t=new Date(Date.now()-r[5]*864e5).toISOString(),l={id:crypto.randomUUID(),name:r[0],email:r[1],message:r[2],category:r[3],stage:r[4],created:t.slice(0,10),createdAt:t,follow:r[4]=="Converted"?null:day(1-r[5]),meeting:null,draft:"",approved:false,source:"Sample data",demo:true};
+    if(r[6]){l.approvedAt=new Date(new Date(t).getTime()+(2+r[5])*36e5).toISOString();l.approved=true;l.draft="Thank you for contacting BLEN Consult. We would be glad to help."}
+    data.leads.push(l);ev("enquiry received",l);if(r[6]){ev("AI reply drafted",l);ev("reply approved",l)}});
+  save("Loaded sample data")}
+let q="",sf="";
 function overview(){
   const L=data.leads,n=s=>L.filter(l=>l.stage==s).length,d=s=>L.filter(l=>l.stage==s&&due(l)).length;
   const worst=[...STAGES].sort((a,b)=>d(b)-d(a))[0],late=L.filter(due);
@@ -65,20 +79,29 @@ function overview(){
   <h2>Digital twin</h2><div class="grid flow">${STAGES.map(s=>`<div class="card ${s==worst&&d(s)?"hot":""}"><span class="big">${n(s)}</span>${s}<br><small>${d(s)} due</small></div>`).join("")}</div>
   <div class="card"><h2>${unatt()?"Bottleneck: "+unatt()+" enquiries have waited over 24 hours for a reply":late.length?"Next action: follow up at the "+worst+" stage":"No bottlenecks right now"}</h2>${late.map(row).join("")}</div>
   <div class="card"><h2>Live activity (from business events)</h2>${(data.events||[]).slice(-8).reverse().map(e=>`<div class="row"><small>${esc(e.t.slice(0,16).replace("T"," "))}</small> ${esc(e.name)}: ${esc(e.type)}</div>`).join("")||"Events appear here as your business runs."}</div>
+  ${insights()}
   <div class="card"><h2>What if follow-up improves?</h2><label>Enquiries a month<input id="q" type="number" value="40"></label><label>On time now (%)<input id="a" type="number" value="50"></label><label>Target (%)<input id="b" type="number" value="85"></label><label>Conversion if on time (%)<input id="y" type="number" value="25"></label><label>Conversion if missed (%)<input id="z" type="number" value="8"></label><p id="sim"></p><small>A scenario from these assumptions, not a prediction.</small></div>`;
   const sim=()=>{const v=i=>+$(i).value,m=p=>(v("q")*(p*v("y")+(100-p)*v("z"))/10000).toFixed(1);$("sim").textContent=`Clients a month: ${m(v("a"))} now, ${m(v("b"))} at target.`};
   ["q","a","b","y","z"].forEach(i=>$(i).oninput=sim);sim();
 }
 function clients(){
-  $("app").innerHTML=`<h1>Clients</h1><div class="card">${[...data.leads].reverse().map(row).join("")||"No enquiries yet. Share your enquiry form."}</div><form class="card" id="f"><h2>Add an enquiry yourself</h2><input name="name" placeholder="Name" aria-label="Name" required><input name="email" type="email" placeholder="Email" aria-label="Email" required><textarea name="message" placeholder="What do they need?" aria-label="Message" required></textarea><button>Add</button></form>`;
+  const fl=()=>[...data.leads].reverse().filter(l=>(!sf||l.stage==sf)&&(!q||(l.name+l.email+l.message).toLowerCase().includes(q.toLowerCase()))).map(row).join("")||"No clients match.";
+  $("app").innerHTML=`<h1>Clients</h1><div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="q" placeholder="Search name, email or message" aria-label="Search" value="${esc(q)}" style="flex:1;min-width:180px"><select id="sf" aria-label="Filter by stage" style="width:auto"><option value="">All stages</option>${STAGES.map(s=>`<option ${s==sf?"selected":""}>${s}</option>`).join("")}</select></div><div id="lst">${fl()}</div></div>
+  <form class="card" id="f"><h2>Add an enquiry yourself</h2><input name="name" placeholder="Name" aria-label="Name" required><input name="email" type="email" placeholder="Email" aria-label="Email" required><textarea name="message" placeholder="What do they need?" aria-label="Message" required></textarea><button>Add</button></form>
+  <div class="card"><h2>Data tools</h2><button id="demo">Load sample data</button><button id="rmdemo">Remove sample data</button><button id="clr" style="background:#B3261E">Delete ALL clients</button></div>`;
+  $("q").oninput=e=>{q=e.target.value;$("lst").innerHTML=fl()};$("sf").onchange=e=>{sf=e.target.value;$("lst").innerHTML=fl()};
   $("f").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);add(f.get("name"),f.get("email"),f.get("message"));save("Added "+f.get("name"));clients()};
+  $("demo").onclick=()=>{demo();clients()};
+  $("rmdemo").onclick=()=>{data.leads=data.leads.filter(l=>!l.demo);save("Removed sample data");clients()};
+  $("clr").onclick=()=>{if(confirm("Delete ALL clients and activity? This cannot be undone.")){data.leads=[];data.events=[];save("Deleted all clients");clients()}};
 }
 function client(l){
   const cal=l.meeting&&"https://calendar.google.com/calendar/render?"+new URLSearchParams({action:"TEMPLATE",text:"Consultation: "+l.name,dates:l.meeting.replace(/[-:]/g,"")+"00/"+l.meeting.replace(/[-:]/g,"")+"00",add:l.email});
   const mail="https://mail.google.com/mail/?"+new URLSearchParams({view:"cm",to:l.email,su:"Your enquiry to BLEN Consult",body:l.draft});
   $("app").innerHTML=`<h1>${esc(l.name)}</h1><div class="card"><span class="tag">${esc(l.category)}</span> ${esc(l.email)}<p>${esc(l.message)}</p></div>
   <div class="card"><h2>Reply</h2><button id="ai">Draft with AI</button><textarea id="draft" rows="8" aria-label="Reply">${esc(l.draft)}</textarea><small>${esc(l.source)}</small><br><button id="ok">Approve reply</button>${l.approved?`<a class="btn" target="_blank" rel="noopener" href="${esc(mail)}">Open in Gmail to send</a>`:""}</div>
-  <div class="card"><h2>Progress</h2><label>Stage<select id="stage">${STAGES.map(s=>`<option ${s==l.stage?"selected":""}>${s}</option>`).join("")}</select></label><label>Consultation<input id="meet" type="datetime-local" value="${esc(l.meeting)}"></label><label>Next follow-up<input id="follow" type="date" value="${esc(l.follow)}"></label><button id="upd">Save changes</button>${cal?`<a class="btn" target="_blank" rel="noopener" href="${esc(cal)}">Add to Google Calendar</a>`:""}</div>`;
+  <div class="card"><h2>Progress</h2><label>Stage<select id="stage">${STAGES.map(s=>`<option ${s==l.stage?"selected":""}>${s}</option>`).join("")}</select></label><label>Consultation<input id="meet" type="datetime-local" value="${esc(l.meeting)}"></label><label>Next follow-up<input id="follow" type="date" value="${esc(l.follow)}"></label><button id="upd">Save changes</button><button id="del" style="background:#B3261E">Delete client</button>${cal?`<a class="btn" target="_blank" rel="noopener" href="${esc(cal)}">Add to Google Calendar</a>`:""}</div>`;
+  $("del").onclick=()=>{if(confirm("Delete "+l.name+"? This cannot be undone.")){data.leads=data.leads.filter(x=>x.id!=l.id);save("Deleted "+l.name);location.hash="clients"}};
   $("ai").onclick=async()=>{$("ai").disabled=true;say("Drafting…");
     try{const {data:o,error}=await db.functions.invoke("ai-reply",{body:{name:l.name,message:l.message,kb:data.kb}});if(error||!o||!o.draft)throw 0;Object.assign(l,o,{approved:false,source:"Groq AI draft grounded in your approved facts. Check before approving."});ev("AI reply drafted",l);await save("AI drafted reply for "+l.name);client(l)}
     catch(e){$("ai").disabled=false;say("AI is unavailable. Write the reply yourself.")}};
