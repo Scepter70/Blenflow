@@ -1,22 +1,22 @@
 # BLENFlow AI
-Client operations workspace with email-code login and saved records (Streamlit + Supabase + Groq).
+AI-assisted client operations for BLEN Consult (Team Zhero, ATF Challenge). Licensed under Apache 2.0.
+
+## What it does
+- Public enquiry form (with consent) feeding a private founder dashboard
+- Email-code login for approved founders only
+- AI reply drafts (Groq) grounded in the founder's approved business facts; every reply needs human approval
+- Follow-up and consultation tracking, one-click Gmail compose and Google Calendar links
+- Business "digital twin": event-driven activity feed, pipeline by stage, bottleneck detection (unanswered over 24h, overdue follow-ups), and a what-if calculator
+- CSV export
+
+## Stack and hosting
+Static HTML/CSS/JS on GitHub Pages (always on). Supabase: Postgres with Row Level Security, email-code auth, and one Edge Function (`ai-reply`) that holds the Groq key. No keys are in this repo.
 
 ## Setup
-1. Supabase: create a free project. SQL Editor: run setup.sql.
-2. Gmail: turn on 2-Step Verification, then create an App Password.
-3. Supabase Authentication > SMTP settings: enable custom SMTP.
-   Host smtp.gmail.com, port 587, username and sender: your Gmail, password: the App Password.
-4. Supabase Authentication > Email templates: in BOTH "Confirm signup" and "Magic Link",
-   put this in the body:  Your code is {{ .Token }}
-5. Upload app.py, requirements.txt, README.md and .streamlit/config.toml to GitHub.
-6. share.streamlit.io: deploy app.py. In Secrets add:
+1. Create a Supabase project and run `setup-v2.sql` (plus the `workspaces` table from the earlier setup).
+2. Deploy `supabase/functions/ai-reply/index.ts` and set the secret `GROQ_API_KEY`.
+3. Put the project URL and publishable key in `config.js`.
+4. Serve the folder: `python3 -m http.server 8000`.
 
-       SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"
-       SUPABASE_KEY = "publishable (anon) key"
-       GROQ_API_KEY = "your Groq key"
-
-Never use the Supabase secret / service_role key. Never upload keys to GitHub.
-
-## Limits
-Each account has its own private workspace. No automatic emails to clients, calendar
-sync or public enquiry form. Reloading the page signs you out; saved records remain.
+## Known limits
+No automatic email sending (replies open in Gmail for the founder to send), no calendar sync, one founder workspace per account, keyword (not vector) retrieval.

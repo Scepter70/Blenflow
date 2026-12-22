@@ -1,0 +1,109 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BLENFlow AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#10243E;--teal:#0B7A75;--mint:#DDF3EF;--bg:#F4F7F9;--hot:#D9480F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,sans-serif}
+h1,h2,h3,.brand,.big{font-family:Sora,sans-serif;line-height:1.2}h1{font-size:clamp(1.7rem,5vw,2.6rem);margin:8px 0 16px}h2{font-size:1.15rem;margin:0 0 12px}
+nav{background:var(--ink);padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.brand{color:#fff;font-weight:800;margin-right:auto}
+nav a{color:#CFE0EE;text-decoration:none;padding:7px 12px;border-radius:99px}nav a.on{background:var(--teal);color:#fff}
+main{max-width:1040px;margin:auto;padding:16px}.card{background:#fff;border:1px solid #E1E8EE;border-radius:16px;padding:20px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}.grid .card{margin:0}.big{font-size:2.3rem;font-weight:800;display:block}
+.flow .card{border-top:6px solid var(--teal)}.flow .hot{border-color:var(--hot);background:#FFF3EC}
+input,textarea,select{width:100%;font:inherit;padding:11px;margin:4px 0 10px;border:1px solid #C5D1DC;border-radius:10px;background:#fff;color:inherit}input[type=checkbox]{width:auto;margin-right:8px}
+button,.btn{font:inherit;font-weight:600;background:var(--teal);color:#fff;border:0;border-radius:10px;padding:11px 18px;margin:4px 6px 4px 0;cursor:pointer;text-decoration:none;display:inline-block}
+:focus-visible{outline:3px solid var(--hot)}.row{display:block;padding:12px 0;border-bottom:1px solid #E8EEF2;color:inherit;text-decoration:none}.tag{background:var(--mint);border-radius:99px;padding:2px 10px;font-size:.85rem}
+#msg{position:fixed;left:16px;right:16px;bottom:12px;background:var(--ink);color:#fff;padding:12px 16px;border-radius:12px;max-width:520px;margin:auto}#msg:empty{display:none}
+</style></head><body><nav id="nav"></nav><main id="app">Loading…</main><div id="msg" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+const $=i=>document.getElementById(i),STAGES=["New","Qualified","Consultation","Converted"];
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const day=(n=0)=>new Date(Date.now()+n*864e5).toLocaleDateString("en-CA");
+let db,user,data,timer;
+function say(t){$("msg").textContent=t;clearTimeout(timer);timer=setTimeout(()=>$("msg").textContent="",6000)}
+async function save(note){
+  if(note)data.log=[day()+": "+note,...data.log].slice(0,200);
+  const {error}=await db.from("workspaces").upsert({user_id:user.id,data});
+  say(error?"NOT saved: "+error.message:"Saved");return !error;
+}
+const ev=(type,l)=>{data.events=[...(data.events||[]),{t:new Date().toISOString(),type,id:l.id,name:l.name}].slice(-500)};
+const add=(name,email,message)=>{const l={id:crypto.randomUUID(),name,email,message,category:"General",stage:"New",created:day(),createdAt:new Date().toISOString(),follow:day(2),meeting:null,draft:"",approved:false,source:"Not drafted"};data.leads.push(l);ev("enquiry received",l)};
+const unatt=()=>data.leads.filter(l=>!l.approvedAt&&l.stage!="Converted"&&Date.now()-new Date(l.createdAt||l.created)>864e5).length;
+const avgH=()=>{const r=data.leads.filter(l=>l.approvedAt&&l.createdAt);return r.length?(r.reduce((a,l)=>a+(new Date(l.approvedAt)-new Date(l.createdAt)),0)/r.length/36e5).toFixed(1)+"h":"n/a"};
+async function load(){
+  const f=await db.from("founders").select("user_id");
+  if(f.error||!f.data.length){await db.auth.signOut();user=null;route();return say("This account is not an approved founder.")}
+  const w=await db.from("workspaces").select("data").eq("user_id",user.id);
+  if(w.error)return say("Could not load. Reload to retry.");
+  data=Object.assign({leads:[],kb:"",log:[]},w.data[0]?.data);
+  await pull();route();
+}
+async function pull(){
+  const {data:rows,error}=await db.from("inbox").select("*");
+  if(error||!rows.length)return;
+  rows.forEach(r=>add(r.name,r.email,r.message));
+  if(await save(rows.length+" web enquiry(ies) received"))await db.from("inbox").delete().in("id",rows.map(r=>r.id));
+}
+function publicForm(){
+  $("app").innerHTML=`<h1>Tell BLEN Consult what you need.</h1><form class="card" id="f"><label>Your name<input name="name" required maxlength="100"></label><label>Email<input name="email" type="email" required maxlength="200"></label><label>How can we help?<textarea name="message" rows="5" required maxlength="2000"></textarea></label><label><input type="checkbox" required>I agree that BLEN Consult may store this enquiry and use AI to help draft a reply.</label><br><button>Send enquiry</button></form>`;
+  $("f").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;
+    const {error}=await db.from("inbox").insert({...Object.fromEntries(new FormData(e.target)),consent:true});
+    b.disabled=false;if(error)return say("Not sent. Please try again.");e.target.reset();say("Thank you. Your enquiry was received.")};
+}
+function login(){
+  $("app").innerHTML=`<h1>Founder sign in</h1><div class="card"><label>Email<input id="em" type="email"></label><button id="send">Email me a code</button><label>Code<input id="code" inputmode="numeric"></label><button id="go">Sign in</button></div>`;
+  $("send").onclick=async()=>{const {error}=await db.auth.signInWithOtp({email:$("em").value.trim()});say(error?error.message:"Check your inbox and spam folder.")};
+  $("go").onclick=async()=>{const {data:r,error}=await db.auth.verifyOtp({email:$("em").value.trim(),token:$("code").value.trim(),type:"email"});if(error)return say(error.message);user=r.user;load()};
+}
+const due=l=>l.follow&&l.follow<=day()&&l.stage!="Converted";
+const row=l=>`<a class="row" href="#client/${esc(l.id)}"><b>${esc(l.name)}</b> <span class="tag">${esc(l.stage)}</span><br><small>${esc(l.category)} · follow-up ${esc(l.follow||"none")}</small></a>`;
+function overview(){
+  const L=data.leads,n=s=>L.filter(l=>l.stage==s).length,d=s=>L.filter(l=>l.stage==s&&due(l)).length;
+  const worst=[...STAGES].sort((a,b)=>d(b)-d(a))[0],late=L.filter(due);
+  $("app").innerHTML=`<h1>Your business, as it stands today.</h1><div class="grid"><div class="card"><span class="big">${L.length}</span>Enquiries</div><div class="card"><span class="big">${late.length}</span>Follow-ups due</div><div class="card"><span class="big">${L.length?Math.round(n("Converted")/L.length*100):0}%</span>Converted</div><div class="card"><span class="big">${avgH()}</span>Avg time to approved reply</div><div class="card"><span class="big">${unatt()}</span>Unanswered over 24h</div></div>
+  <h2>Digital twin</h2><div class="grid flow">${STAGES.map(s=>`<div class="card ${s==worst&&d(s)?"hot":""}"><span class="big">${n(s)}</span>${s}<br><small>${d(s)} due</small></div>`).join("")}</div>
+  <div class="card"><h2>${unatt()?"Bottleneck: "+unatt()+" enquiries have waited over 24 hours for a reply":late.length?"Next action: follow up at the "+worst+" stage":"No bottlenecks right now"}</h2>${late.map(row).join("")}</div>
+  <div class="card"><h2>Live activity (from business events)</h2>${(data.events||[]).slice(-8).reverse().map(e=>`<div class="row"><small>${esc(e.t.slice(0,16).replace("T"," "))}</small> ${esc(e.name)}: ${esc(e.type)}</div>`).join("")||"Events appear here as your business runs."}</div>
+  <div class="card"><h2>What if follow-up improves?</h2><label>Enquiries a month<input id="q" type="number" value="40"></label><label>On time now (%)<input id="a" type="number" value="50"></label><label>Target (%)<input id="b" type="number" value="85"></label><label>Conversion if on time (%)<input id="y" type="number" value="25"></label><label>Conversion if missed (%)<input id="z" type="number" value="8"></label><p id="sim"></p><small>A scenario from these assumptions, not a prediction.</small></div>`;
+  const sim=()=>{const v=i=>+$(i).value,m=p=>(v("q")*(p*v("y")+(100-p)*v("z"))/10000).toFixed(1);$("sim").textContent=`Clients a month: ${m(v("a"))} now, ${m(v("b"))} at target.`};
+  ["q","a","b","y","z"].forEach(i=>$(i).oninput=sim);sim();
+}
+function clients(){
+  $("app").innerHTML=`<h1>Clients</h1><div class="card">${[...data.leads].reverse().map(row).join("")||"No enquiries yet. Share your enquiry form."}</div><form class="card" id="f"><h2>Add an enquiry yourself</h2><input name="name" placeholder="Name" aria-label="Name" required><input name="email" type="email" placeholder="Email" aria-label="Email" required><textarea name="message" placeholder="What do they need?" aria-label="Message" required></textarea><button>Add</button></form>`;
+  $("f").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);add(f.get("name"),f.get("email"),f.get("message"));save("Added "+f.get("name"));clients()};
+}
+function client(l){
+  const cal=l.meeting&&"https://calendar.google.com/calendar/render?"+new URLSearchParams({action:"TEMPLATE",text:"Consultation: "+l.name,dates:l.meeting.replace(/[-:]/g,"")+"00/"+l.meeting.replace(/[-:]/g,"")+"00",add:l.email});
+  const mail="https://mail.google.com/mail/?"+new URLSearchParams({view:"cm",to:l.email,su:"Your enquiry to BLEN Consult",body:l.draft});
+  $("app").innerHTML=`<h1>${esc(l.name)}</h1><div class="card"><span class="tag">${esc(l.category)}</span> ${esc(l.email)}<p>${esc(l.message)}</p></div>
+  <div class="card"><h2>Reply</h2><button id="ai">Draft with AI</button><textarea id="draft" rows="8" aria-label="Reply">${esc(l.draft)}</textarea><small>${esc(l.source)}</small><br><button id="ok">Approve reply</button>${l.approved?`<a class="btn" target="_blank" rel="noopener" href="${esc(mail)}">Open in Gmail to send</a>`:""}</div>
+  <div class="card"><h2>Progress</h2><label>Stage<select id="stage">${STAGES.map(s=>`<option ${s==l.stage?"selected":""}>${s}</option>`).join("")}</select></label><label>Consultation<input id="meet" type="datetime-local" value="${esc(l.meeting)}"></label><label>Next follow-up<input id="follow" type="date" value="${esc(l.follow)}"></label><button id="upd">Save changes</button>${cal?`<a class="btn" target="_blank" rel="noopener" href="${esc(cal)}">Add to Google Calendar</a>`:""}</div>`;
+  $("ai").onclick=async()=>{$("ai").disabled=true;say("Drafting…");
+    try{const {data:o,error}=await db.functions.invoke("ai-reply",{body:{name:l.name,message:l.message,kb:data.kb}});if(error||!o||!o.draft)throw 0;Object.assign(l,o,{approved:false,source:"Groq AI draft grounded in your approved facts. Check before approving."});ev("AI reply drafted",l);await save("AI drafted reply for "+l.name);client(l)}
+    catch(e){$("ai").disabled=false;say("AI is unavailable. Write the reply yourself.")}};
+  $("ok").onclick=()=>{if(!$("draft").value.trim())return say("Write a reply first.");Object.assign(l,{draft:$("draft").value,approved:true,approvedAt:l.approvedAt||new Date().toISOString()});ev("reply approved",l);save("Approved reply to "+l.name);client(l)};
+  $("draft").oninput=()=>{l.approved=false;document.querySelector('a[href^="https://mail"]')?.remove()};
+  $("upd").onclick=()=>{const prev=l.stage;let s=$("stage").value;const m=$("meet").value||null;if(m&&m!=l.meeting&&STAGES.indexOf(s)<2)s="Consultation";Object.assign(l,{stage:s,meeting:m,follow:s=="Converted"?null:$("follow").value||null});if(s!=prev)ev("moved to "+s,l);save("Updated "+l.name+": "+s);client(l)};
+}
+function settings(){
+  $("app").innerHTML=`<h1>Knowledge and activity</h1><div class="card"><h2>Approved business facts</h2><textarea id="kb" rows="8" maxlength="3000" aria-label="Business facts">${esc(data.kb)}</textarea><button id="k">Save</button></div><div class="card"><h2>Activity</h2>${data.log.slice(0,30).map(t=>`<div class="row">${esc(t)}</div>`).join("")||"Nothing yet."}<button id="csv">Download records</button><button id="out">Sign out</button></div>`;
+  $("k").onclick=()=>{data.kb=$("kb").value;save("Updated business facts")};
+  $("out").onclick=async()=>{await db.auth.signOut();location.hash="";location.reload()};
+  $("csv").onclick=()=>{const keys=["name","email","message","category","stage","created","follow","meeting"],q=v=>{v=String(v??"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([[keys,...data.leads.map(l=>keys.map(k=>l[k]))].map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv"}));a.download="clients.csv";a.click()};
+}
+function route(){
+  const [page,id]=location.hash.slice(1).split("/"),link=(h,t)=>`<a href="#${h}" class="${page==h?"on":""}">${t}</a>`;
+  $("nav").innerHTML=`<span class="brand">BLENFlow AI</span>`+(user&&data?link("","Overview")+link("clients","Clients")+link("settings","Knowledge"):link("","Sign in"))+link("enquire","Enquiry form");
+  if(page=="enquire")return publicForm();
+  if(!user||!data)return login();
+  const l=data.leads.find(x=>x.id==id);
+  page=="client"&&l?client(l):page=="clients"?clients():page=="settings"?settings():overview();
+}
+(async()=>{
+  try{db=supabase.createClient(CONFIG.url,CONFIG.key);
+    const {data:s}=await db.auth.getSession();addEventListener("hashchange",route);
+    if(s.session&&location.hash!="#enquire"){user=s.session.user;await load()}else{user=s.session?.user;route()}
+  }catch(e){$("app").textContent="Setup is incomplete. Check config.js."}
+})();
+</script></body></html>
