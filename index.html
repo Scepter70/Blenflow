@@ -32,7 +32,8 @@ const unatt=()=>data.leads.filter(l=>!l.approvedAt&&l.stage!="Converted"&&Date.n
 const avgH=()=>{const r=data.leads.filter(l=>l.approvedAt&&l.createdAt);return r.length?(r.reduce((a,l)=>a+(new Date(l.approvedAt)-new Date(l.createdAt)),0)/r.length/36e5).toFixed(1)+"h":"n/a"};
 async function load(){
   const f=await db.from("founders").select("user_id");
-  if(f.error||!f.data.length){await db.auth.signOut();user=null;route();return say("This account is not an approved founder.")}
+  if(f.error){route();return say("Could not verify your account. Check your connection and reload.")}
+  if(!f.data.length){await db.auth.signOut();user=null;route();return say("This account is not an approved founder.")}
   const w=await db.from("workspaces").select("data").eq("user_id",user.id);
   if(w.error)return say("Could not load. Reload to retry.");
   data=Object.assign({leads:[],kb:"",log:[]},w.data[0]?.data);
@@ -101,9 +102,9 @@ function route(){
   page=="client"&&l?client(l):page=="clients"?clients():page=="settings"?settings():overview();
 }
 (async()=>{
-  try{db=supabase.createClient(CONFIG.url,CONFIG.key);
+  try{db=supabase.createClient(CONFIG.url,CONFIG.key,{auth:{persistSession:true,autoRefreshToken:true}});
     const {data:s}=await db.auth.getSession();addEventListener("hashchange",route);
-    if(s.session&&location.hash!="#enquire"){user=s.session.user;await load()}else{user=s.session?.user;route()}
+    if(s.session){user=s.session.user;await load()}else route()
   }catch(e){$("app").textContent="Setup is incomplete. Check config.js."}
 })();
 </script></body></html>
