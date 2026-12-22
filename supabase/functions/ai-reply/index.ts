@@ -13,7 +13,8 @@ function retrieve(kb: string, q: string): string[] {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  const url = Deno.env.get("SUPABASE_URL")!, anon = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const anon = req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const f = await fetch(url + "/rest/v1/founders?select=user_id", { headers: { apikey: anon, Authorization: req.headers.get("Authorization") ?? "" } });
   if (!f.ok || !(await f.json()).length) return json({ error: "Not allowed" }, 403);
   const { name = "", message = "", kb = "" } = await req.json();
