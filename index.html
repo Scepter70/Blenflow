@@ -22,23 +22,44 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const day=(n=0)=>new Date(Date.now()+n*864e5).toLocaleDateString("en-CA");
 let db,user,data,timer;
 function say(t){$("msg").textContent=t;clearTimeout(timer);timer=setTimeout(()=>$("msg").textContent="",6000)}
-async function save(note){
-  if(note)data.log=[day()+": "+note,...data.log].slice(0,200);
-  const {error}=await db.from("workspaces").upsert({user_id:user.id,data});
-  say(error?"NOT saved: "+error.message:"Saved");return !error;
-}
 const ev=(type,l)=>{data.events=[...(data.events||[]),{t:new Date().toISOString(),type,id:l.id,name:l.name}].slice(-500)};
 const add=(name,email,message)=>{const l={id:crypto.randomUUID(),name,email,message,category:"General",stage:"New",created:day(),createdAt:new Date().toISOString(),follow:day(2),meeting:null,draft:"",approved:false,source:"Not drafted"};data.leads.push(l);ev("enquiry received",l)};
 const unatt=()=>data.leads.filter(l=>!l.approvedAt&&l.stage!="Converted"&&Date.now()-new Date(l.createdAt||l.created)>864e5).length;
 const avgH=()=>{const r=data.leads.filter(l=>l.approvedAt&&l.createdAt);return r.length?(r.reduce((a,l)=>a+(new Date(l.approvedAt)-new Date(l.createdAt)),0)/r.length/36e5).toFixed(1)+"h":"n/a"};
+let role="team",rev=0,reloading=false;
+async function save(note){
+  if(note)data.log=[day()+": "+note,...data.log].slice(0,200);
+  let error;
+  if(role=="team"){
+    const r=await db.from("company").update({data,rev:rev+1}).eq("id",1).eq("rev",rev).select("rev");
+    error=r.error;
+    if(!error&&!r.data.length){say("A teammate changed the data at the same moment. Reloaded. Please repeat your last action.");if(!reloading){reloading=true;try{await load()}finally{reloading=false}}return false}
+    if(!error)rev++;
+  }else{({error}=await db.from("workspaces").upsert({user_id:user.id,data}))}
+  say(error?"NOT saved: "+error.message:"Saved");return !error;
+}
 async function load(){
-  const f=await db.from("founders").select("user_id");
+  const f=await db.from("founders").select("role");
   if(f.error){route();return say("Could not verify your account. Check your connection and reload.")}
   if(!f.data.length){await db.auth.signOut();user=null;route();return say("This account is not an approved founder.")}
-  const w=await db.from("workspaces").select("data").eq("user_id",user.id);
-  if(w.error)return say("Could not load. Reload to retry.");
-  data=Object.assign({leads:[],kb:"",log:[]},w.data[0]?.data);
-  await pull();route();
+  role=f.data[0].role||"team";const blank={leads:[],kb:"",log:[],events:[]};
+  if(role=="team"){
+    let c=await db.from("company").select("data,rev").eq("id",1);
+    if(c.error)return say("Could not load. Reload to retry.");
+    if(!c.data.length){
+      const w=await db.from("workspaces").select("data").eq("user_id",user.id),seed=w.data?.[0]?.data||{};
+      const ins=await db.from("company").insert({id:1,data:seed,rev:0});
+      c=ins.error?await db.from("company").select("data,rev").eq("id",1):{data:[{data:seed,rev:0}]};
+      if(c.error||!c.data.length)return say("Could not load. Reload to retry.");
+    }
+    rev=c.data[0].rev;data=Object.assign(blank,c.data[0].data);await pull();
+  }else{
+    const w=await db.from("workspaces").select("data").eq("user_id",user.id);
+    if(w.error)return say("Could not load. Reload to retry.");
+    data=Object.assign(blank,w.data[0]?.data);
+    if(!data.leads.length&&!data.seeded){data.seeded=true;demo()}
+  }
+  route();
 }
 async function pull(){
   const {data:rows,error}=await db.from("inbox").select("*");
@@ -53,8 +74,9 @@ function publicForm(){
     b.disabled=false;if(error)return say("Not sent. Please try again.");e.target.reset();say("Thank you. Your enquiry was received.")};
 }
 function login(){
-  $("app").innerHTML=`<h1>Founder sign in</h1><div class="card"><label>Email<input id="em" type="email"></label><button id="send">Email me a code</button><label>Code<input id="code" inputmode="numeric"></label><button id="go">Sign in</button></div>`;
+  $("app").innerHTML=`<h1>Founder sign in</h1><div class="card"><label>Email<input id="em" type="email"></label><button id="send">Email me a code</button><label>Code<input id="code" inputmode="numeric"></label><button id="go">Sign in</button></div><h2>Judges and testers: password sign in</h2><div class="card"><label>Email<input id="pe" type="email"></label><label>Password<input id="pp" type="password"></label><button id="pgo">Sign in with password</button></div>`;
   $("send").onclick=async()=>{const {error}=await db.auth.signInWithOtp({email:$("em").value.trim()});say(error?error.message:"Check your inbox and spam folder.")};
+  $("pgo").onclick=async()=>{const {data:r,error}=await db.auth.signInWithPassword({email:$("pe").value.trim(),password:$("pp").value});if(error)return say("Wrong email or password.");user=r.user;load()};
   $("go").onclick=async()=>{const {data:r,error}=await db.auth.verifyOtp({email:$("em").value.trim(),token:$("code").value.trim(),type:"email"});if(error)return say(error.message);user=r.user;load()};
 }
 const due=l=>l.follow&&l.follow<=day()&&l.stage!="Converted";
@@ -118,7 +140,7 @@ function settings(){
 }
 function route(){
   const [page,id]=location.hash.slice(1).split("/"),link=(h,t)=>`<a href="#${h}" class="${page==h?"on":""}">${t}</a>`;
-  $("nav").innerHTML=`<span class="brand">BLENFlow AI</span>`+(user&&data?link("","Overview")+link("clients","Clients")+link("settings","Knowledge"):link("","Sign in"))+link("enquire","Enquiry form");
+  $("nav").innerHTML=`<span class="brand">BLENFlow AI</span>`+(role=="demo"&&user&&data?`<span class="tag">Demo sandbox</span>`:"")+(user&&data?link("","Overview")+link("clients","Clients")+link("settings","Knowledge"):link("","Sign in"))+link("enquire","Enquiry form");
   if(page=="enquire")return publicForm();
   if(!user||!data)return login();
   const l=data.leads.find(x=>x.id==id);

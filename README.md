@@ -22,3 +22,8 @@ Static HTML/CSS/JS on GitHub Pages (always on). Supabase: Postgres with Row Leve
 
 ## Known limits
 No automatic email sending (replies open in Gmail for the founder to send), no calendar sync, one founder workspace per account, keyword (not vector) retrieval.
+
+## Teams, roles and the judge sandbox
+- `team` founders share one company workspace (saved with a revision check, so two people cannot silently overwrite each other).
+- A `demo` account (password sign-in) gets its own private sandbox with sample data. It cannot read the company data or public enquiries.
+- Add a teammate: they sign in once with the email code, then run the `insert into public.founders ...` SQL from `setup-v3.sql` notes.
